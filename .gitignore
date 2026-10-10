@@ -1,4 +1,4 @@
-# .venv
-# /streamlit_app/.streamlit/secrets.toml
-# predictive_AI/.env
+.venv
+/streamlit_app/.streamlit/secrets.toml
+predictive_AI/.env
 .gitignore

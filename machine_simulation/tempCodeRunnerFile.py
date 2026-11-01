@@ -1,0 +1,7 @@
+   "machine_id": machine_id,
+        "recorded_at": timestamp,
+        "air_temperature": round(machine["air"], 2),
+        "process_temperature": round(machine["process"], 2),
+        "rpm": round(machine["rpm"], 2),
+        "torque": round(machine["torque"], 2),
+        "tool_wear": round(machine["wear"], 2),

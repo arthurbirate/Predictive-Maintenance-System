@@ -1,5 +1,6 @@
-streamlit>=1.37.0
+streamlit>=1.62.0
 pandas
 plotly
 openai
-st-supabase-connection
+st-supabase-connection==2.2.1
+supabase>=2.22.0,<3

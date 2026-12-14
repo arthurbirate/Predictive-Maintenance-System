@@ -5,7 +5,18 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "catboost>=1.2.10",
+    "fastapi>=0.165.1",
+    "openai>=3.46.0",
+    "pgvector>=0.5.1",
     "plotly>=7.1.0",
+    "pydantic>=2.14.3",
+    "pypdf>=7.3.0",
+    "python-dotenv>=1.2.4",
+    "shap>=0.54.1",
+    "streamlit-autorefresh>=1.0.1",
+    "tiktoken>=0.14.0",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]

@@ -1,11 +1,27 @@
-"""Rule-based HDF, PWF and TWF dashboard indicators.
+"""
+MachWatch AI - Rule-Based Condition Monitoring
 
-Thresholds below are configurable demonstration limits. They are not universal
-industrial safety limits and should be calibrated for the actual equipment.
+Evaluates three engineering indicators:
+    HDF: Heat Dissipation Failure
+    PWF: Power Failure
+    TWF: Tool Wear Failure
+
+HDF and PWF critical thresholds follow the documented
+AI4I 2020 Predictive Maintenance Dataset rules.
+
+Tool wear thresholds represent maintenance requirements,
+rather than confirmation of an actual tool failure.
+
+These demonstration thresholds must be validated before
+use in real industrial equipment.
 """
 
 import math
 
+
+# =====================================================
+# 1. ENGINEERING THRESHOLDS
+# =====================================================
 
 INDICATOR_LIMITS = {
     "hdf": {
@@ -14,91 +30,199 @@ INDICATOR_LIMITS = {
         "watch_delta": 9.6,
         "watch_rpm": 1480.0,
     },
+
     "pwf": {
         "critical_min": 3500.0,
         "critical_max": 9000.0,
         "watch_min": 4000.0,
         "watch_max": 8500.0,
     },
+
     "twf": {
-        "critical_wear": 200.0,
+        "replacement_wear": 200.0,
         "watch_wear": 180.0,
     },
 }
 
 
-def calculate_indicators(machine):
-    """Calculate dashboard indicator states from current sensor values.
+# =====================================================
+# 2. SENSOR VALIDATION
+# =====================================================
 
-    Returns HDF, PWF and TWF states, plus calculated temperature difference
-    and mechanical power. Indicator states are independent of the ML model.
-    """
+def validate_sensor_values(machine):
+    """Validate and return the required sensor readings."""
 
     required = ("air", "process", "rpm", "torque", "wear")
-    missing = [key for key in required if key not in machine]
+
+    missing = [
+        key for key in required
+        if key not in machine
+    ]
+
     if missing:
-        raise KeyError(f"Missing machine sensor values: {missing}")
+        raise KeyError(
+            f"Missing machine sensor values: {missing}"
+        )
 
-    air = float(machine["air"])
-    process = float(machine["process"])
-    rpm = float(machine["rpm"])
-    torque = float(machine["torque"])
-    wear = float(machine["wear"])
+    values = {
+        key: float(machine[key])
+        for key in required
+    }
 
-    values = (air, process, rpm, torque, wear)
-    if not all(math.isfinite(value) for value in values):
-        raise ValueError("Machine sensor values must all be finite numbers")
+    if not all(
+        math.isfinite(value)
+        for value in values.values()
+    ):
+        raise ValueError(
+            "Machine sensor values must be finite numbers."
+        )
 
-    if rpm < 0 or torque < 0 or wear < 0:
-        raise ValueError("RPM, torque and tool wear cannot be negative")
+    if any(
+        values[key] < 0
+        for key in ("rpm", "torque", "wear")
+    ):
+        raise ValueError(
+            "RPM, torque and tool wear cannot be negative."
+        )
 
-    temperature_difference = process - air
+    return values
 
-    # Mechanical power (W) = torque (Nm) * angular speed (rad/s).
-    power_watts = torque * 2.0 * math.pi * rpm / 60.0
 
-    limits = INDICATOR_LIMITS
+# =====================================================
+# 3. ENGINEERED FEATURES
+# =====================================================
 
-    # HDF: heat-dissipation rule.
+def calculate_temperature_difference(air, process):
+    """Calculate the process-to-air temperature difference."""
+
+    return process - air
+
+
+def calculate_power(rpm, torque):
+    """Calculate mechanical power in watts."""
+
+    return torque * 2.0 * math.pi * rpm / 60.0
+
+
+# =====================================================
+# 4. HEAT DISSIPATION INDICATOR (HDF)
+# =====================================================
+
+def calculate_hdf_status(temperature_difference, rpm):
+    """Evaluate the machine's heat dissipation condition."""
+
+    limits = INDICATOR_LIMITS["hdf"]
+
     if (
-        temperature_difference < limits["hdf"]["critical_delta"]
-        and rpm < limits["hdf"]["critical_rpm"]
+        temperature_difference < limits["critical_delta"]
+        and rpm < limits["critical_rpm"]
     ):
-        hdf_status = "Critical"
-    elif (
-        temperature_difference < limits["hdf"]["watch_delta"]
-        and rpm < limits["hdf"]["watch_rpm"]
-    ):
-        hdf_status = "Watch"
-    else:
-        hdf_status = "Normal"
+        return "Critical"
 
-    # PWF: mechanical-power rule.
     if (
-        power_watts < limits["pwf"]["critical_min"]
-        or power_watts > limits["pwf"]["critical_max"]
+        temperature_difference < limits["watch_delta"]
+        and rpm < limits["watch_rpm"]
     ):
-        pwf_status = "Critical"
-    elif (
-        power_watts < limits["pwf"]["watch_min"]
-        or power_watts > limits["pwf"]["watch_max"]
+        return "Watch"
+
+    return "Normal"
+
+
+# =====================================================
+# 5. POWER FAILURE INDICATOR (PWF)
+# =====================================================
+
+def calculate_pwf_status(power_watts):
+    """Evaluate whether mechanical power is within limits."""
+
+    limits = INDICATOR_LIMITS["pwf"]
+
+    if (
+        power_watts < limits["critical_min"]
+        or power_watts > limits["critical_max"]
     ):
-        pwf_status = "Watch"
-    else:
-        pwf_status = "Normal"
+        return "Critical"
 
-    # TWF: tool-wear rule.
-    if wear >= limits["twf"]["critical_wear"]:
-        tool_wear_status = "Critical"
-    elif wear >= limits["twf"]["watch_wear"]:
-        tool_wear_status = "Watch"
-    else:
-        tool_wear_status = "Normal"
+    if (
+        power_watts < limits["watch_min"]
+        or power_watts > limits["watch_max"]
+    ):
+        return "Watch"
 
+    return "Normal"
+
+
+# =====================================================
+# 6. TOOL WEAR INDICATOR (TWF)
+# =====================================================
+
+def calculate_twf_status(wear):
+    """Evaluate tool wear and replacement requirements."""
+
+    limits = INDICATOR_LIMITS["twf"]
+
+    if wear >= limits["replacement_wear"]:
+        return "Replacement Due"
+
+    if wear >= limits["watch_wear"]:
+        return "Watch"
+
+    return "Normal"
+
+
+# =====================================================
+# 7. MAIN INDICATOR CALCULATION
+# =====================================================
+
+def calculate_indicators(machine):
+    """
+    Calculate engineering indicators from machine readings.
+
+    Returns:
+        hdf_status: Heat dissipation condition.
+        pwf_status: Mechanical power condition.
+        tool_wear_status: Tool maintenance condition.
+        temperature_difference: Temperature difference.
+        power_watts: Calculated mechanical power.
+    """
+
+    # Validate incoming sensor readings
+    values = validate_sensor_values(machine)
+
+    air = values["air"]
+    process = values["process"]
+    rpm = values["rpm"]
+    torque = values["torque"]
+    wear = values["wear"]
+
+    # Calculate engineered features
+    temperature_difference = (
+        calculate_temperature_difference(air, process)
+    )
+
+    power_watts = calculate_power(rpm, torque)
+
+    # Evaluate engineering conditions
+    hdf_status = calculate_hdf_status(
+        temperature_difference,
+        rpm
+    )
+
+    pwf_status = calculate_pwf_status(
+        power_watts
+    )
+
+    tool_wear_status = calculate_twf_status(
+        wear
+    )
+
+    # Return results using existing database field names
     return {
         "hdf_status": hdf_status,
         "pwf_status": pwf_status,
         "tool_wear_status": tool_wear_status,
-        "temperature_difference": round(temperature_difference, 2),
+        "temperature_difference": round(
+            temperature_difference, 2
+        ),
         "power_watts": round(power_watts, 2),
     }
